@@ -15,6 +15,6 @@ Provjere koje pozivaju repozitoriji organizacije ductura. Ovdje nema planova, od
 | `scorecard.yml` | OpenSSF Scorecard |
 | `promote-production.yml`, `production-pr-guard.yml` | prelazak na produkcijsku granu |
 
-`self-test.yml` provjerava sve tokove, i to da znaju biti crveni. `packages/` su zajedničke postavke alata, a `scripts/new-repo` stvara početne datoteke novog repozitorija.
+`self-test.yml` provjerava sve tokove, i to da znaju biti crveni. `packages/tsconfig` su zajedničke postavke TypeScripta koje provjerava `node-ok`.
 
 Pozivaju se punim SHA-om od 40 znakova. Promjena toka traži zelen `ci-ok` i neovisan pregled.

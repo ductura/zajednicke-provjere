@@ -402,19 +402,10 @@ jobs:
     if: ${{ github.event_name == 'pull_request' }}
     uses: ./.github/workflows/dependency-review.yml
 
-  # Self-test of @ductura/eslint-config and @ductura/prettier-config over
-  # fixtures/lint-presets (was presets-self-test.yml; needs cannot see
-  # another workflow, so every job of a pull request lives here).
-  lint-presets:
-    permissions: { contents: read, packages: read } # what ci-node.yml needs
-    uses: ./.github/workflows/ci-node.yml
-    with:
-      working-directory: fixtures/lint-presets
-      scripts: lint format typecheck test
-
+  # The reusable ci-ok.yml called for real, as other repositories call it.
   ci-ok-reusable:
     if: ${{ always() }}
-    needs: [changes, actionlint, pin-check, permissions-check, mutate-tests, gate, production, engineering-gate, tests-table, node-ok, node-ok-multiline, node-fail, red-aggregate, presets, lint-presets, secret-scan, secret-scan-negative, osv-scan, osv-scan-negative, dependency-review]
+    needs: [changes, actionlint, pin-check, permissions-check, mutate-tests, gate, production, engineering-gate, tests-table, node-ok, node-ok-multiline, node-fail, red-aggregate, presets, secret-scan, secret-scan-negative, osv-scan, osv-scan-negative, dependency-review]
     uses: ./.github/workflows/ci-ok.yml
     with:
       results: ${{ toJSON(needs) }}
@@ -427,7 +418,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [changes, actionlint, pin-check, permissions-check, mutate-tests, gate, production, engineering-gate, tests-table, node-ok, node-ok-multiline, node-fail, red-aggregate, presets, lint-presets, secret-scan, secret-scan-negative, osv-scan, osv-scan-negative, dependency-review, ci-ok-reusable]
+    needs: [changes, actionlint, pin-check, permissions-check, mutate-tests, gate, production, engineering-gate, tests-table, node-ok, node-ok-multiline, node-fail, red-aggregate, presets, secret-scan, secret-scan-negative, osv-scan, osv-scan-negative, dependency-review, ci-ok-reusable]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

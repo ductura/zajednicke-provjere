@@ -77,7 +77,7 @@ const MAIN = {
     ["", { contents: "read" }],
     ["engineering-gate", { contents: "read", issues: "read", "pull-requests": "read", statuses: "write" }],
     ["tests-table", { contents: "read", "pull-requests": "read" }],
-    ...["node-ok", "node-ok-multiline", "node-fail", "lint-presets"].map((j) => [j, { contents: "read", packages: "read" }]),
+    ...["node-ok", "node-ok-multiline", "node-fail"].map((j) => [j, { contents: "read", packages: "read" }]),
   ],
   "tests-table.yml": [["", {}], ["tests-table", { contents: "read", "pull-requests": "read" }]],
 };
