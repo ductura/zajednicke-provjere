@@ -268,7 +268,7 @@ test("an unreadable open-PR list leaves the head pending", async () => {
   assert.ok(posts(calls).every((body) => body.state === "pending"));
 });
 
-// Fork path (third round on ductura/zajednicke-provjere#12): pending first, never success.
+// Fork path (third round on ductura/.github#12): pending first, never success.
 const forkPr = () => ({ ...openPr(), number: 8, head: { sha: head, repo: { full_name: "fork/example" } } });
 const statusPosts = (calls: { url: string; method: string; body: unknown }[]) =>
   calls.filter((call) => call.method === "POST" && call.url.endsWith(`/statuses/${head}`));
