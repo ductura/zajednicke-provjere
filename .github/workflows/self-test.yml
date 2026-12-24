@@ -1,0 +1,137 @@
+# Checks the shared workflows and runs them over fixtures.
+name: self-test
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+# One run per pull request (CI-BRZINA, 25. 11.): a new push cancels the older
+# run of the same PR, which would only be replaced. Runs on main are never
+# cancelled; each push to main has its own group.
+concurrency:
+  group: self-test-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint (verified by the Go checksum database)
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+      - name: actionlint
+        run: '"$(go env GOPATH)/bin/actionlint" -color'
+
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Gate tests
+        run: node --test scripts/gate/*.test.ts
+
+  engineering-gate:
+    # At most four cases at a time (CI-BRZINA): this matrix and tests-table
+    # started 26 jobs at once and filled the organisation's 20 runners, so
+    # other repositories' CI waited in the queue. Every case still runs.
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        case: [pass-standard, pass-override, no-verdict, stale-head, fail-on-head, bad-agent-format]
+        include:
+          - { case: fork-head }
+          - { case: api-error }
+          - { case: pass-critical, risk: critical, trusted: qa-person-y }
+          - { case: critical-no-qa, risk: critical }
+          - { case: below-floor, risk: critical }
+          - { case: floor-stale, floor: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb }
+    permissions: { contents: read, issues: read, pull-requests: read, statuses: write } # what engineering-gate.yml needs
+    uses: ./.github/workflows/engineering-gate.yml
+    with:
+      gate-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      owner-login: owner-x
+      minimum-risk: ${{ matrix.risk || 'standard' }}
+      floor-sha: ${{ matrix.floor || 'cccccccccccccccccccccccccccccccccccccccc' }}
+      trusted-logins: ${{ matrix.trusted || '' }}
+      self-test: ${{ matrix.case }}
+
+  node-ok:
+    permissions: { contents: read, packages: read } # what ci-node.yml needs
+    uses: ./.github/workflows/ci-node.yml
+    with:
+      working-directory: fixtures/node-ok
+
+  secret-scan:
+    uses: ./.github/workflows/secret-scan.yml
+
+  secret-scan-negative:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Clean repo passes, a leak and a folder without history fail
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan="$RUNNER_TEMP/scan.sh"
+          node scripts/extract-run.mjs .github/workflows/secret-scan.yml secret-scan > "$scan"
+          root="$(mktemp -d "$RUNNER_TEMP/scan.XXXXXX")"
+          mkdir "$root/clean" "$root/leak" "$root/plain"
+          commit() { git -C "$1" init -q && git -C "$1" add . && git -C "$1" -c user.name=CI -c user.email=ci@example.invalid commit -qm fixture; }
+          echo "nothing secret" > "$root/clean/readme.txt"
+          commit "$root/clean"
+          # A random token in the GitHub PAT shape, made now and never committed to this repo.
+          printf 'token = "ghp_%s"\n' "$(openssl rand -hex 18)" > "$root/leak/config.txt"
+          commit "$root/leak"
+          echo "nothing secret" > "$root/plain/readme.txt"
+          SCAN_DIR="$root/clean" bash "$scan"
+          expect_fail() {
+            local out
+            if out="$(SCAN_DIR="$root/$1" bash "$scan" 2>&1)"; then
+              echo "$out"; echo "::error::scan passed the $1 case"; exit 1
+            fi
+            echo "$out"
+            grep -qE "$2" <<< "$out" || { echo "::error::$1 failed for another reason"; exit 1; }
+          }
+          expect_fail leak 'leaks found: [1-9]'
+          expect_fail plain 'scanned no commits'
+
+  dependency-review:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/dependency-review.yml
+
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() }}
+    needs: [actionlint, gate, engineering-gate, node-ok, secret-scan, secret-scan-negative, dependency-review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Every needed job succeeded
+        shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          ALLOW_SKIPPED: ${{ github.event_name != 'pull_request' && 'dependency-review' || '' }}
+        run: |
+          set -euo pipefail
+          node scripts/extract-run.mjs .github/workflows/ci-ok.yml ci-ok > "$RUNNER_TEMP/ci-ok.sh"
+          bash "$RUNNER_TEMP/ci-ok.sh"
