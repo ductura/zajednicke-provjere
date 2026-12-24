@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractRun } from "./extract-run.mjs";
@@ -99,4 +99,23 @@ test("fixtures/node-fail fails in its test", () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stdout, /^not ok 1 - fails on purpose/m);
   assert.match(r.stdout, /node-fail fixture: this assertion fails on purpose/);
+});
+
+// Moved from the test of the repository generator, which stayed in the old repository.
+test("ci-node can read @ductura/* from GitHub Packages and every caller here grants packages: read", () => {
+  const ciNode = read("../.github/workflows/ci-node.yml");
+  assert.match(ciNode, /^permissions:\n  contents: read\n  packages: read(?: #[^\n]*)?\n/m);
+  assert.match(ciNode, /registry-url: https:\/\/npm\.pkg\.github\.com\n\s+scope: "@ductura"/);
+  assert.match(ciNode, /pnpm install --frozen-lockfile\n\s+env:\n\s+NODE_AUTH_TOKEN: \$\{\{ github\.token \}\}/);
+  // A caller that grants less than ci-node asks for fails to start.
+  let callers = 0;
+  for (const file of readdirSync(join(root, ".github/workflows"))) {
+    const text = read(`../.github/workflows/${file}`);
+    for (const m of text.matchAll(/^  ([a-z-]+):\n((?:    .*\n|\n)*)/gm)) {
+      if (!m[2].includes("workflows/ci-node.yml")) continue;
+      callers += 1;
+      assert.match(m[2], /permissions: \{ contents: read, packages: read \}/, `${file} job ${m[1]}`);
+    }
+  }
+  assert.ok(callers > 0, "a caller of ci-node.yml");
 });
